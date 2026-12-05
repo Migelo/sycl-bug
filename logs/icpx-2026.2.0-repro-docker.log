@@ -1,0 +1,57 @@
+== compiler
+Intel(R) oneAPI DPC++/C++ Compiler 2026.2.0 (2026.2.0.20261001)
+
+== build: icpx -fsycl -O2 -Wall -Wextra -Wpedantic
+exit=0, diagnostics=0
+
+== SPIR-V shipped in the binary (llvm-spirv -to-text, kernel body)
+2 Capability GroupNonUniformShuffle 
+6 Load 2 34 4 2 4 
+5 IAdd 2 36 34 35 
+5 SDiv 2 38 34 37 
+6 GroupBroadcast 2 40 39 36 38 
+6 GroupNonUniformShuffle 2 41 39 36 38 
+
+== run on the Intel OpenCL CPU device
+device: VirtualApple @ 2.50GHz
+driver: 2026.22.10.0.01_160000
+SYCL_LANGUAGE_VERSION = 202012
+__INTEL_LLVM_COMPILER = 20260200
+__VERSION__ = Intel(R) oneAPI DPC++/C++ Compiler 2026.2.0 (2026.2.0.20261001)
+subgroup width used = 16
+
+lane | src=lane/2 | expected | group_broadcast | select_from_group
+-----+------------+----------+-----------------+------------------
+   0  |     0      |    100   |       100       |        100
+   1  |     0      |    100   |       100       |        100
+   2  |     1      |    101   |       100       |        101
+   3  |     1      |    101   |       100       |        101
+   4  |     2      |    102   |       100       |        102
+   5  |     2      |    102   |       100       |        102
+   6  |     3      |    103   |       100       |        103
+   7  |     3      |    103   |       100       |        103
+   8  |     4      |    104   |       100       |        104
+   9  |     4      |    104   |       100       |        104
+  10  |     5      |    105   |       100       |        105
+  11  |     5      |    105   |       100       |        105
+  12  |     6      |    106   |       100       |        106
+  13  |     6      |    106   |       100       |        106
+  14  |     7      |    107   |       100       |        107
+  15  |     7      |    107   |       100       |        107
+
+select_from_group mismatches vs expected per-lane shuffle: 0 (should be 0)
+group_broadcast   mismatches vs per-lane shuffle:          14 (UB per spec; nonzero demonstrates wrong-result UB).
+group_broadcast result uniform across lanes? yes
+exit=1 (the PoC exits 1 when group_broadcast differs from the per-lane shuffle)
+
+== AOT for PVC (ocloc) and the GPU ISA around the two calls
+ocloc 26.40.40196.15
+Build succeeded.
+exit=0
+        shr (16|M0)              r3.0<1>:ud    r3.0<1;1,0>:ud    1:w
+(W)     mov (1|M0)               r6.0<1>:f     r3.0<0;1,0>:f
+(W)     shl (1|M0)               r7.0<1>:uw    r6.0<0;1,0>:uw    0x2:uw
+(W)     add (1|M0)               a0.0<1>:uw    r7.0<0;1,0>:uw    0x100:uw
+        mov (16|M0)              r5.0<1>:d     r[a0.0]<0;1,0>:d
+        add (16|M0)              a0.0<1>:uw    r9.0<1;1,0>:uw    0x100:uw
+        mov (16|M0)              r8.0<1>:d     r[a0.0]<1,0>:d

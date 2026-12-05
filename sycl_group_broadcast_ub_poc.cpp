@@ -1,15 +1,18 @@
-// Minimal reproducer: sycl::group_broadcast accepted with non-uniform source_id,
-// produces wrong results at runtime on Intel PVC with icpx 2025.3.
+// Minimal reproducer: sycl::group_broadcast is accepted with a non-uniform
+// local_id and silently broadcasts a single lane's choice.
 //
 // Build:
 //   icpx -fsycl -O2 -o sycl_group_broadcast_ub_poc sycl_group_broadcast_ub_poc.cpp
 // Run on a PVC tile:
 //   ZE_AFFINITY_MASK=0.0 ./sycl_group_broadcast_ub_poc
+// Run on the Intel OpenCL CPU device (no GPU needed, see repro-docker.sh):
+//   ONEAPI_DEVICE_SELECTOR=opencl:cpu ./sycl_group_broadcast_ub_poc
 //
-// Per SYCL 2020 section 4.17.4.3, the source_id argument of group_broadcast
-// must be uniform across the group. Passing a per-lane (non-uniform) value is
-// undefined behavior. icpx accepts the call with no diagnostic. The correct
-// non-uniform shuffle is sycl::select_from_group (SYCL 2020 sub_group ext).
+// Per SYCL 2020 (rev. 13) section 4.17.2.2, the local_id argument of
+// group_broadcast must be the same for all work-items in the group, so a
+// per-lane value is undefined behavior. icpx accepts the call with no
+// diagnostic. The correct per-lane exchange is sycl::select_from_group
+// (SYCL 2020 section 4.17.3.4).
 
 #include <sycl/sycl.hpp>
 #include <iostream>
@@ -18,7 +21,7 @@
 constexpr int SG = 16;
 
 int main() {
-    sycl::queue q{sycl::gpu_selector_v};
+    sycl::queue q{sycl::default_selector_v};  // GPU if present; ONEAPI_DEVICE_SELECTOR overrides
     auto dev = q.get_device();
 
     std::cout << "device: "  << dev.get_info<sycl::info::device::name>() << "\n";
@@ -53,9 +56,9 @@ int main() {
                     int  myval = 100 + lane;     // each lane has a unique value
                     int  src   = lane / 2;       // NON-UNIFORM source id (UB for group_broadcast)
 
-                    // SYCL 2020 group function. Spec requires source_id uniform.
+                    // SYCL 2020 group function (4.17.2.2). Spec requires the id to be uniform.
                     int via_broadcast = sycl::group_broadcast(sg, myval, src);
-                    // SYCL 2020 sub_group shuffle. Spec permits per-lane source_id.
+                    // SYCL 2020 group algorithm (4.17.3.4). Per-lane source id is allowed.
                     int via_select    = sycl::select_from_group(sg, myval, src);
 
                     a_bcast[lane] = via_broadcast;
